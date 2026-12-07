@@ -14,8 +14,5 @@ fi
 # Add Vantage theme feed
 echo "src-git vantage https://github.com/anothaDev/luci-theme-vantage.git;main" >> feeds.conf.default
 
-# Adjust packages
-sed -i 's/--set=llvm.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/' feeds/packages/lang/rust/Makefile
-
 # Clean packages
 rm -rf clone
