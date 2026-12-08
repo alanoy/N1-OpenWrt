@@ -2,23 +2,13 @@ name: Build ImmortalWrt-25.12 for armsr_armv8
 
 on:
   workflow_dispatch:
-   inputs:
-      ssh:
-        description: 'SSH connection to Actions'
-        required: true
-        default: 'false'
-        type: choice
-        options:
-          - true
-          - false
   schedule:
     - cron: "0 0 1,16 * *"
 
 env:
-  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   REPO_URL: https://github.com/immortalwrt/immortalwrt
   REPO_BRANCH: openwrt-25.12
-  TZ: Asia/Shanghai
 
 jobs:
   build:
@@ -33,10 +23,7 @@ jobs:
         DEBIAN_FRONTEND: noninteractive
       run: |
         sudo -E apt-get -qq update > /dev/null
-        sudo -E apt-get -qq install -y $(curl -fsSL https://raw.githubusercontent.com/nantayo/My-Pkg/master/openwrt) > /dev/null
-        sudo -E apt-get -qq autoremove --purge > /dev/null
-        sudo -E apt-get -qq clean > /dev/null
-        sudo timedatectl set-timezone "$TZ"
+          sudo -E apt-get -qq install -y autopoint device-tree-compiler gettext gperf intltool libelf-dev libncurses-dev python3-docutils python3-ply python3-pyelftools > /dev/null
         sudo mkdir -p /workdir
         sudo chown $USER:$GROUPS /workdir
 
@@ -48,35 +35,26 @@ jobs:
         echo "FILE_DATE=$(date +"%Y%m%d")" >> $GITHUB_ENV
 
     - name: Update & Install feeds
+        working-directory: ./openwrt
       run: |
-        chmod +x armsr/armv8/diy/diy.sh
-        cd openwrt
         ./scripts/feeds update -a
-        $GITHUB_WORKSPACE/armsr/armv8/diy/diy.sh
+          bash $GITHUB_WORKSPACE/armsr/armv8/diy/diy.sh
         ./scripts/feeds update -a
         ./scripts/feeds install -a
 
     - name: Load N1 custom config
       run: |
-        rm -rf openwrt/files openwrt/.config
-        mv armsr/armv8/N1/files armsr/armv8/N1/.config openwrt/
-
-    - name: SSH connect to Actions
-      uses: P3TERX/ssh2actions@main
-      if: github.event.inputs.ssh == 'true'
+          mv armsr/armv8/N1/.config openwrt/.config
 
     - name: Download package
       working-directory: ./openwrt
       run: |
         make defconfig
         make download -j$(( $(nproc) * 2 ))
-        find dl -size -1k -exec rm -f {} \;
 
-    - name: Compile N1 firmware
+      - name: Compile rootfs
+        working-directory: ./openwrt
       run: |
-        chmod -R 755 openwrt
-        cd openwrt
-        echo -e "$(nproc) thread compile"
         make -j$(( $(nproc) + 1 )) || make -j1 V=s
 
     - name: Package N1 firmware
@@ -88,21 +66,14 @@ jobs:
         kernel_usage: flippy
         openwrt_kernel: 6.12.y
         builder_name: nantayo
+          openwrt_files: armsr/armv8/N1/files
 
-    - name: Upload firmware to release
-      uses: softprops/action-gh-release@master
-      with:
-        tag_name: OpenWrt_${{ env.FILE_DATE }}
-        files: ${{ env.PACKAGED_OUTPUTPATH }}/*.img.gz
-        body: |
-          首次使用建议全新刷写
-          * 基本信息
-          IP: 192.168.1.11
-          账户: root
-          密码: password
+      - name: Upload N1 firmware to release
+        run: |
+          tag="OpenWrt_${{ env.FILE_DATE }}"
+          gh release create $tag --repo ${{ github.repository }} --title "$tag" --notes "$(printf '首次使用建议全新刷写\n* 基本信息\nIP: 192.168.1.11\n账户: root\n密码: password')" 2> /dev/null || true
+          gh release upload $tag ${{ env.PACKAGED_OUTPUTPATH }}/*.img.gz --repo ${{ github.repository }} --clobber
 
     - name: Delete old releases
-      uses: mgz0227/delete-older-releases@master
-      with:
-        keep_latest: 2
-        delete_tags : true
+        run: |
+          gh release list --repo ${{ github.repository }} --limit 100 --json tagName --jq '.[].tagName' | tail -n +3 | while read -r tag; do gh release delete "$tag" --repo ${{ github.repository }} --cleanup-tag --yes; done
