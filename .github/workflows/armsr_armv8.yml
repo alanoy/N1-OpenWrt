@@ -4,11 +4,14 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "0 0 1,16 * *"
+      timezone: "Asia/Shanghai"
 
 env:
+  DEBIAN_FRONTEND: noninteractive
   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-  REPO_URL: https://github.com/immortalwrt/immortalwrt
   REPO_BRANCH: openwrt-25.12
+  REPO_URL: https://github.com/immortalwrt/immortalwrt
+  TZ: Asia/Shanghai
 
 jobs:
   build:
@@ -19,8 +22,6 @@ jobs:
       uses: actions/checkout@main
 
     - name: Initialize environment
-      env:
-        DEBIAN_FRONTEND: noninteractive
       run: |
         sudo -E apt-get -qq update > /dev/null
           sudo -E apt-get -qq install -y autopoint device-tree-compiler gettext gperf intltool libelf-dev libncurses-dev python3-docutils python3-ply python3-pyelftools > /dev/null
@@ -62,7 +63,6 @@ jobs:
       with:
         openwrt_path: openwrt/bin/targets/armsr/armv8/*rootfs.tar.gz
         openwrt_board: s905d
-        kernel_repo: ophub/kernel
         kernel_usage: flippy
         openwrt_kernel: 6.12.y
         builder_name: nantayo
@@ -76,8 +76,4 @@ jobs:
 
     - name: Delete old releases
       run: |
-        gh release list --repo ${{ github.repository }} --limit 100 --json tagName --jq '.[].tagName' |
-          tail -n +3 |
-          while read -r tag; do
-            gh release delete "$tag" --repo ${{ github.repository }} --cleanup-tag --yes
-          done
+          gh release list --repo ${{ github.repository }} --limit 100 --json tagName --jq '.[].tagName' | tail -n +3 | while read -r tag; do gh release delete "$tag" --repo ${{ github.repository }} --cleanup-tag --yes; done
